@@ -1,9 +1,13 @@
-object_files  = complex.o mandelbrot.o main.o
+object_files  = misc.o complex.o mandelbrot.o main.o 
 
+CC		  = gcc
+LD		  = ld	
 
-CFLAGS    = -lSDL3 -lm -I$(INCLUDE) 
+CFLAGS    = -Werror -Wextra -Wall -pedantic -pedantic-errors
+CFLAGS   += -lSDL3 -lm -I$(INCLUDE) --std=c99
+#CFLAGS   += -pg
 #CFLAGS	 += -fsanitize=address
-CFLAGS	 += -g -O0
+CFLAGS	 += -g -O1
 
 
 BUILD	  := $(abspath build/)
@@ -16,11 +20,11 @@ BIN		  := $(abspath frac)
 .PHONY: all run
 
 
-all: $(OBJ)
-	 $(CC) $(CFLAGS) $^ -o $(BIN)
+all: $(BUILD) $(OBJ)
+	 $(CC) $(CFLAGS) $(filter-out $<,$^) -o $(BIN)
 
 
-$(BUILD)/%.o: $(SRC)/%.c
+$(BUILD)/%.o: $(SRC)/%.c 
 	$(CC) -c $(CFLAGS) $< -o $@
 
 

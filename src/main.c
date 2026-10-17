@@ -12,14 +12,18 @@
 
 #define WINDOW_WIDTH     (1920 / 2)
 #define WINDOW_HEIGHT    (1920 / 2)
-//#define WINDOW_HEIGHT    (1080 / 2)
 
+// how many pixels per frac point pretty much
+#define FRAC_RATIO       1
 
 struct ctx_s {
     unsigned int    *fb;
+    // COLOR BUFFER goes here
     SDL_Window      *win;
     SDL_Renderer    *ren;
     SDL_Texture     *text;
+    unsigned int    x_sz;
+    unsigned int    y_sz;
 };
 
 struct ctx_s *ctx_init(){
@@ -34,6 +38,10 @@ struct ctx_s *ctx_init(){
         SDL_OutOfMemory();
         exit(1);
     }
+    
+    // ok going to go through
+    out->x_sz = WINDOW_WIDTH;
+    out->y_sz = WINDOW_HEIGHT;
     
     return out;
 }
@@ -60,33 +68,38 @@ bool input(){
     return false;
 }
 
-void update_state(struct ctx_s *ctx, struct frac_s *frac, long unsigned int ticks){
-    for (int i = 0, c = 0; i < WINDOW_HEIGHT; i++){
-        for (int j = 0; j < WINDOW_WIDTH; j++, c++){
-            //TODO fractial code
-            unsigned int color = frac_iterate_px(frac, j, i);
-            if(color == MAX_ITERATION){
-                // ok wow you saw it.
-                ctx->fb[c] = 0xFF000000;
-            }else{
-                ctx->fb[c] = 0xFFFFFFFF;
-            }
-        }
-    }
-}
+bool update_state(struct ctx_s *ctx, struct frac_s *frac, long unsigned int ticks){
+    // update the state or don't
+    if(frac_update_buffer(frac) == false){ return false; }
 
-void render(struct ctx_s *ctx){
+    (void)ticks;// want to do something tripy with this maybe very the color pallet slightly
+    
+    short w = 0;
+    short h = 0;
+    const short *buf = frac_get_buffer(frac,&w,&h);
+    // ok we need to update this
+
+    // code for rendering to pixels
     char* pix = NULL;
     int pitch = 0;
 
     SDL_LockTexture(ctx->text, NULL, (void**)&pix, &pitch);
-
-    for (int i = 0, sp = 0, dp = 0; i < WINDOW_HEIGHT; i++, dp += WINDOW_WIDTH, sp += pitch){
-        memcpy(pix + sp, (ctx->fb) + dp, WINDOW_WIDTH * 4);
-
+    for(unsigned int y = 0, c = 0, f = 0; y < ctx->y_sz; y+=1){
+        int* ipix = (int*) (pix+c);
+        for(unsigned int x = 0; x < ctx->x_sz; x+=1){
+            ipix[x] = ((buf[f+(x/FRAC_RATIO)] == MAX_ITERATION) ? 0xFFFFFFFF: 0xFF000000); 
+        }
+        c+=pitch;
+        if((y % FRAC_RATIO) == (FRAC_RATIO-1)) f+=w;
     }
+    printf("render done\n");
 
-    SDL_UnlockTexture(ctx->text);  
+    SDL_UnlockTexture(ctx->text);
+    return true; // need to rerender
+}
+
+void render(struct ctx_s *ctx){
+  
     SDL_RenderTexture(ctx->ren, ctx->text, NULL, NULL);
     SDL_RenderPresent(ctx->ren);
 }
@@ -95,8 +108,9 @@ bool loop(struct ctx_s *ctx, struct frac_s *frac){
     if(input()){
         return true;
     }
-    update_state(ctx, frac, SDL_GetTicks());
-    render(ctx);
+    if(update_state(ctx, frac, SDL_GetTicks())){
+        render(ctx);
+    }
 
     SDL_Delay(1); // delay
     return false;
@@ -105,13 +119,16 @@ bool loop(struct ctx_s *ctx, struct frac_s *frac){
 
 
 int main(int argc, char** argv){
+    (void) argc;
+    (void) argv;
+
     if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_EVENTS))
     {
         return -1;
     }
     
     struct ctx_s  *ctx  = ctx_init(WINDOW_WIDTH, WINDOW_HEIGHT);
-    struct frac_s *frac = frac_init(WINDOW_WIDTH, WINDOW_HEIGHT);
+    struct frac_s *frac = frac_init(WINDOW_WIDTH/FRAC_RATIO, WINDOW_HEIGHT/FRAC_RATIO);
 
          
     bool done = false;

@@ -4,6 +4,8 @@ pkgs.mkShell {
 	nativeBuildInputs = [
 		gcc
         gdb
+        clang
+        bear
 	];
 	buildInputs = [ sdl3 ];
 }
