@@ -3,5 +3,7 @@ build/
 *.o
 compile_commands.json
 *.out
+*.plist
+*.swp
 
 .cache

@@ -1,4 +1,4 @@
-object_files  = misc.o complex.o mandelbrot.o main.o 
+object_files  = misc.o input.o color.o complex.o mandelbrot.o main.o 
 
 CC		  = gcc
 LD		  = ld	
@@ -7,7 +7,7 @@ CFLAGS    = -Werror -Wextra -Wall -pedantic -pedantic-errors
 CFLAGS   += -lSDL3 -lm -I$(INCLUDE) --std=c99
 #CFLAGS   += -pg
 #CFLAGS	 += -fsanitize=address
-CFLAGS	 += -g -O1
+CFLAGS	 += -O3
 
 
 BUILD	  := $(abspath build/)
@@ -34,6 +34,8 @@ $(BUILD):
 run: all
 	$(BIN)
 
+gdb: all
+	gdb $(BIN)
 
 clean:
 	rm $(BUILD)/*.o

@@ -9,31 +9,36 @@
 #include <math.h>
 
 
+#define PERIOD          20
+
+// limits and the like
 #define SCALE_X_MIN  -2.00
 #define SCALE_X_MAX   0.47
 #define SCALE_Y_MIN  -1.12
 #define SCALE_Y_MAX   1.12
 
-#define PERIOD          20
+#define ZOOM_MIN      0.50
+#define ZOOM_MAX      1000000.0
+
 
 // defines for data structures
 //
 //
 
 enum frac_state_e{
-    RESET,      // 
-    NORMAL,     // normal operation 
+    RESET,
+    RESIZE,
+    REDRAW,
     DONE,
 };
 
 struct frac_s{
     enum frac_state_e state;    // rendering state
-    short *buffer;          // int16 of the size
-    short buf_width;        //
-    short buf_hight;        //
-    long double scale_x;    //
-    long double scale_y;    //
-    long double zoom;       // the fractal zoom.
+    short *buffer;              // int16 of the size
+    short buf_width;            //
+    short buf_hight;            //
+    long double scale_x;        //
+    long double scale_y;        //
     
     long double offset_x;   // the zoom offset for x
     long double offset_y;   // the zoom offset for y
@@ -57,12 +62,14 @@ enum dir_e{
 #define IDX_BUF(x,y) (frac->buffer[frac->buf_width*(y)+(x)])
 #define IDX_BUF_PT(p) (frac->buffer[frac->buf_width*((p).y) + ((p).x)])
 
-void frac_compute_scale(struct frac_s *frac){
-    frac->scale_x = ((SCALE_X_MAX-SCALE_X_MIN)*frac->zoom)/frac->buf_width;
-    frac->scale_y = ((SCALE_Y_MAX-SCALE_Y_MIN)*frac->zoom)/frac->buf_hight;
+void frac_compute_scale(struct frac_s *frac, long double zoom, long double offset_x, long double offset_y){
+
+    frac->scale_x = ((SCALE_X_MAX-SCALE_X_MIN)/zoom)/frac->buf_width;
+    frac->scale_y = ((SCALE_Y_MAX-SCALE_Y_MIN)/zoom)/frac->buf_hight;
     
-    frac->offset_x = SCALE_X_MIN*frac->zoom;
-    frac->offset_y = SCALE_Y_MIN*frac->zoom;
+
+    frac->offset_x = ((frac->scale_x)+(offset_x));
+    frac->offset_y = (frac->scale_y+(offset_y));
 }
 
 void frac_reset_buffer(struct frac_s *frac){
@@ -76,6 +83,20 @@ const short *frac_get_buffer(struct frac_s *frac, short *w, short *h){
     return frac->buffer;
 }
 
+void frac_set_params(struct frac_s *frac, long double zoom, long double offset_x, long double offset_y){
+   frac_compute_scale(frac, zoom, offset_x, offset_y);
+    if(frac->state != RESIZE){
+        frac->state = REDRAW;
+    };
+}
+
+void frac_set_buffer_sz(struct frac_s *frac, short w, short h, double zoom, double offset_x, double offset_y){
+    frac->state = RESIZE;
+    frac->buf_width = w;
+    frac->buf_hight = h;
+    frac_compute_scale(frac, zoom, offset_x, offset_y); // kinda needs to just run this again
+}
+
 
 // init
 struct frac_s *frac_init(unsigned int wx, unsigned int wy){
@@ -83,7 +104,7 @@ struct frac_s *frac_init(unsigned int wx, unsigned int wy){
     if(frac == NULL){
         return NULL;
     }
-    frac->state = NORMAL;
+    frac->state = DONE;
     frac->buf_width = wx;
     frac->buf_hight = wy;
 
@@ -94,9 +115,6 @@ struct frac_s *frac_init(unsigned int wx, unsigned int wy){
     }
     frac_reset_buffer(frac);
 
-
-    frac->zoom = 1.5;
-    frac_compute_scale(frac);
     return frac;
 }
 
@@ -106,7 +124,10 @@ void frac_free(struct frac_s *frac){
 }
 
 complex_t frac_translate_px(struct frac_s *frac, struct point_s p){
-    return cpx_init((p.x * frac->scale_x) + frac->offset_x, (p.y * frac->scale_y) + frac->offset_y);
+    return cpx_init(
+            ((p.x-frac->buf_width/2) * frac->scale_x) + frac->offset_x,
+            ((p.y-frac->buf_hight/2) * frac->scale_y) + frac->offset_y
+        );
 }
 
 // function to check if in the cardiod or bulb of the fractcal
@@ -273,7 +294,8 @@ void frac_edge_trace(struct frac_s *frac, struct point_s start_point, short dept
 
     // quick and dirty little thing
     struct point_s midpoint = start_point;
-
+    
+    int pc = 0; // point count
 
     do{
         // check the point 
@@ -303,20 +325,20 @@ void frac_edge_trace(struct frac_s *frac, struct point_s start_point, short dept
         point = np;
 
         // update the midpoint
-        if(point.x == start_point.x && midpoint.y < point.y){
-            point = midpoint;
-        }
-
         dir = dir_rot(dir); // rotate up so thet next one follows 
+        midpoint.y += point.y;
+        midpoint.x += point.x;
+        pc += 1;
 
     } while(point.x != start_point.x || point.y != start_point.y);
 
     // we got here now
     // avg for the midpoint (mostlikely to hit something)
-    midpoint.y += start_point.y;
-    midpoint.y /= 2;
+    midpoint.y = midpoint.y/pc;
+    midpoint.x = midpoint.x/pc;
 
-    frac_flood_fill(frac, midpoint, depth);
+
+    frac_flood_fill(frac, start_point, depth);
     
     return;    
 }
@@ -327,13 +349,13 @@ bool frac_update_buffer(struct frac_s *frac){
     if( frac->state == DONE){
         return false; //nothing to do
     }
-    if( frac->state == RESET ){
+    else if( frac->state == RESIZE ){
         // somethings changed regenerate
-        free(frac->buffer);
-        frac->buffer = malloc(sizeof(short)*frac->buf_width*frac->buf_hight);
-        frac_compute_scale(frac);
+        frac->buffer = realloc(frac->buffer, sizeof(short)*frac->buf_width*frac->buf_hight);
         frac_reset_buffer(frac);
-        frac->state = NORMAL;
+    }
+    else if(frac->state == REDRAW ){
+        frac_reset_buffer(frac);
     }
 
     // ok now to do this thing
